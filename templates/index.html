@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroSim · Simulador de Resistencia Aerodinámica de un Ciclista</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="5.5" cy="17.5" r="3.5" />
+          <circle cx="18.5" cy="17.5" r="3.5" />
+          <path d="M5.5 17.5L10 9h5l3.5 8.5M10 9l2.5 8.5M14 5h2.5" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M2 6h7M3 10h4" stroke-linecap="round" opacity="0.65" />
+        </svg>
+      </div>
+      <div>
+        <h1>AeroSim · Resistencia Aerodinámica en Ciclismo</h1>
+        <p class="subtitle">Modelo Atmosférico ISA (0–5000 m) · Viscosidad de Sutherland · Túnel de Viento Interactivo</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btnPinRef" class="btn btn-secondary" type="button" title="Fija la configuración actual como referencia para comparar">
+        <span class="dot-ref"></span>
+        <span id="btnPinRefLabel">Fijar referencia</span>
+      </button>
+      <button id="btnReset" class="btn btn-ghost" type="button">Restablecer</button>
+      <a id="btnExport" class="btn btn-primary" href="/api/export.csv">Exportar CSV</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Panel izquierdo de controles -->
+    <aside class="control-panel">
+      <section class="panel-card">
+        <div class="card-header">
+          <h2>Postura del ciclista</h2>
+          <span class="badge-muted">Preajustes CdA</span>
+        </div>
+        <div id="posturePresets" class="preset-grid"></div>
+      </section>
+
+      <section class="panel-card">
+        <div class="card-header">
+          <h2>Parámetros de simulación</h2>
+          <span class="badge-live">Tiempo real</span>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <label for="sliderAltitud">Altitud</label>
+            <span class="slider-val"><strong id="valAltitud">3000</strong> m</span>
+          </div>
+          <input id="sliderAltitud" type="range" min="0" max="5000" step="50" value="3000" />
+          <div class="altitude-pills" id="altitudePresets"></div>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <label for="sliderVelocidad">Velocidad del ciclista</label>
+            <span class="slider-val"><strong id="valVelocidad">40.0</strong> km/h</span>
+          </div>
+          <input id="sliderVelocidad" type="range" min="0" max="60" step="0.5" value="40" />
+          <div class="range-hints"><span>0 km/h</span><span>30 km/h</span><span>60 km/h</span></div>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <label for="sliderArea">Área frontal (A)</label>
+            <span class="slider-val"><strong id="valArea">0.40</strong> m²</span>
+          </div>
+          <input id="sliderArea" type="range" min="0.20" max="0.60" step="0.01" value="0.40" />
+          <div class="range-hints"><span>0.20 m² (Aero)</span><span>0.60 m² (Erguido)</span></div>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <label for="sliderCD">Coeficiente de arrastre (C<sub>D</sub>)</label>
+            <span class="slider-val"><strong id="valCD">0.90</strong></span>
+          </div>
+          <input id="sliderCD" type="range" min="0.50" max="1.20" step="0.01" value="0.90" />
+          <div class="range-hints"><span>0.50</span><span>0.85</span><span>1.20</span></div>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <label for="sliderLongitud">Longitud característica (L)</label>
+            <span class="slider-val"><strong id="valLongitud">1.70</strong> m</span>
+          </div>
+          <input id="sliderLongitud" type="range" min="1.00" max="2.00" step="0.05" value="1.70" />
+          <div class="range-hints"><span>1.00 m</span><span>1.50 m</span><span>2.00 m</span></div>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <label for="sliderViento">Viento relativo</label>
+            <span class="slider-val"><strong id="valViento">0</strong> km/h <small id="tagViento">(Calma)</small></span>
+          </div>
+          <input id="sliderViento" type="range" min="-25" max="25" step="1" value="0" />
+          <div class="range-hints"><span>-25 (A favor)</span><span>0</span><span>+25 (En contra)</span></div>
+        </div>
+      </section>
+
+      <section class="panel-card formula-card">
+        <div class="card-header">
+          <h2>Ecuaciones activas</h2>
+          <span class="badge-muted">ISA + Sutherland</span>
+        </div>
+        <div class="formula-list" id="formulaBox">
+          <div class="formula-item"><span>T(h) = 288.15 - 0.0065·h</span><code id="eqT">--</code></div>
+          <div class="formula-item"><span>p = 101325·(T/288.15)⁵·²⁵⁵⁸⁸</span><code id="eqP">--</code></div>
+          <div class="formula-item"><span>ρ = p / (R·T)</span><code id="eqRho">--</code></div>
+          <div class="formula-item"><span>Re = ρ·v_rel·L / μ</span><code id="eqRe">--</code></div>
+          <div class="formula-item"><span>F_D = ½·ρ·C_D·A·v_rel²</span><code id="eqFD">--</code></div>
+          <div class="formula-item"><span>P_D = F_D · v_ciclista</span><code id="eqPD">--</code></div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Área visual principal -->
+    <section class="visual-workspace">
+      <!-- Túnel de viento animado -->
+      <div class="tunnel-card">
+        <div class="tunnel-header">
+          <div class="tunnel-title-group">
+            <h2>Túnel de Viento Virtual &amp; Perfil Atmosférico</h2>
+            <div class="tunnel-badges">
+              <span class="pill pill-cyan" id="badgeAltZone">3000 m · Montaña</span>
+              <span class="pill pill-emerald" id="badgeRhoPct">73.6% densidad del mar</span>
+              <span class="pill pill-amber" id="badgeRegime">Transición</span>
+            </div>
+          </div>
+          <div class="tunnel-toggles">
+            <label class="toggle-chip"><input type="checkbox" id="chkStreamlines" checked /> Líneas de flujo</label>
+            <label class="toggle-chip"><input type="checkbox" id="chkParticles" checked /> Partículas (ρ)</label>
+            <label class="toggle-chip"><input type="checkbox" id="chkWake" checked /> Estela</label>
+            <label class="toggle-chip"><input type="checkbox" id="chkVectors" checked /> Vectores</label>
+          </div>
+        </div>
+        <div class="tunnel-canvas-wrap">
+          <canvas id="windTunnelCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Barra de comparación (cuando se fija referencia) -->
+      <div id="comparisonBanner" class="comparison-banner hidden">
+        <div class="comp-header">
+          <div>
+            <strong>Comparación vs. Referencia fijada</strong>
+            <span id="compRefSummary" class="comp-sub"></span>
+          </div>
+          <button id="btnClearRef" class="btn-inline" type="button">Quitar referencia</button>
+        </div>
+        <div class="comp-metrics" id="compMetrics"></div>
+      </div>
+
+      <!-- Tarjetas de telemetría -->
+      <div class="kpi-grid">
+        <article class="kpi-card kpi-accent-cyan">
+          <span class="kpi-label">Densidad del aire (ρ)</span>
+          <strong class="kpi-value" id="kpiDensidad">--</strong>
+          <span class="kpi-sub" id="kpiDensidadSub">--</span>
+        </article>
+        <article class="kpi-card kpi-accent-blue">
+          <span class="kpi-label">Fuerza de arrastre (F<sub>D</sub>)</span>
+          <strong class="kpi-value" id="kpiFuerza">--</strong>
+          <span class="kpi-sub" id="kpiFuerzaSub">--</span>
+        </article>
+        <article class="kpi-card kpi-accent-amber">
+          <span class="kpi-label">Potencia requerida (P<sub>D</sub>)</span>
+          <strong class="kpi-value" id="kpiPotencia">--</strong>
+          <span class="kpi-sub" id="kpiPotenciaSub">--</span>
+        </article>
+        <article class="kpi-card kpi-accent-violet">
+          <span class="kpi-label">Número de Reynolds (Re)</span>
+          <strong class="kpi-value" id="kpiReynolds">--</strong>
+          <span class="kpi-sub" id="kpiReynoldsSub">--</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Temperatura (T)</span>
+          <strong class="kpi-value" id="kpiTemp">--</strong>
+          <span class="kpi-sub" id="kpiTempSub">--</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Presión atmosférica (p)</span>
+          <strong class="kpi-value" id="kpiPresion">--</strong>
+          <span class="kpi-sub" id="kpiPresionSub">--</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Viscosidad dinámica (μ)</span>
+          <strong class="kpi-value" id="kpiMu">--</strong>
+          <span class="kpi-sub" id="kpiNuSub">--</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Área efectiva (C<sub>D</sub>·A)</span>
+          <strong class="kpi-value" id="kpiCdA">--</strong>
+          <span class="kpi-sub" id="kpiVelRelSub">--</span>
+        </article>
+      </div>
+
+      <!-- Gráficas interactivas -->
+      <section class="charts-card">
+        <div class="charts-header">
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn active" data-tab="aero" type="button">Curvas Aerodinámicas</button>
+            <button class="tab-btn" data-tab="atmo" type="button">Perfil Atmosférico vs Altitud</button>
+          </div>
+          <div class="chart-legend-hint">
+            <span class="legend-dot dot-current"></span> Punto actual
+            <span class="legend-line" id="legendRefItem" style="display:none"><span class="legend-dash"></span> Referencia fijada</span>
+            <span class="legend-tip">Pasa el cursor sobre las gráficas para inspeccionar valores</span>
+          </div>
+        </div>
+
+        <div id="tabAero" class="charts-grid">
+          <div class="chart-box">
+            <canvas id="chartFuerzaVel"></canvas>
+          </div>
+          <div class="chart-box">
+            <canvas id="chartPotenciaVel"></canvas>
+          </div>
+          <div class="chart-box">
+            <canvas id="chartFuerzaAlt"></canvas>
+          </div>
+          <div class="chart-box">
+            <canvas id="chartPotenciaAlt"></canvas>
+          </div>
+        </div>
+
+        <div id="tabAtmo" class="charts-grid hidden">
+          <div class="chart-box">
+            <canvas id="chartRhoAlt"></canvas>
+          </div>
+          <div class="chart-box">
+            <canvas id="chartPresionAlt"></canvas>
+          </div>
+          <div class="chart-box">
+            <canvas id="chartTempAlt"></canvas>
+          </div>
+          <div class="chart-box">
+            <canvas id="chartMuAlt"></canvas>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/windtunnel.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
